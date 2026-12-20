@@ -12,6 +12,8 @@ self.onmessage = async (e) => {
       titleId: d.titleId,
       version: d.version,
       iconPng: d.iconPng ? new Uint8Array(d.iconPng) : null,
+      coverPng: d.coverPng ? new Uint8Array(d.coverPng) : null,
+      productCodesBin: d.productCodesBin ? new Uint8Array(d.productCodesBin) : null,
       keys: LIBORBIS_KEYS,
       log,
     });
