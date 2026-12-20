@@ -64,6 +64,8 @@ function ensureBuildBox() {
   <label>DLC icon (optional 512x512 PNG, else a plain placeholder)</label>
   <label class="btn" style="margin:0">Choose icon PNG<input id="dlcIcon" type="file" accept="image/png" style="display:none"></label>
   <div id="iconPreviewBox"><img id="dlcIconPreview" alt="icon preview"><span id="dlcIconNote" class="small"></span></div>
+  <label style="display:flex;gap:8px;align-items:center;margin:8px 0 0"><input id="dlcCover" type="checkbox" checked>
+  <span>Ship in-game cover (DLCImages PNG + patched PS4ProductCodes.bin - CUSA00265 only)</span></label>
   <details style="margin:8px 0">
     <summary class="small">Advanced (title ID / content ID prefix)</summary>
     <label>Title ID</label>
@@ -91,6 +93,52 @@ function currentPackId() {
   // mirror the save handler: the field is the source of truth when editable
   const v = $('packId').value.trim();
   return /^\d+$/.test(v) && v.length <= 14 ? v : null;
+}
+
+// ---------------------------------------------------------------- in-game cover support
+// The game looks covers up as Orbis/DLCImages/<imgCode>_360x360.png with imgCode taken from
+// the pack's PS4ProductCodes.bin record (matched by the numeric pack ID). Custom packs have
+// no record, so we append one per pack built on this device and ship the patched table plus
+// the cover PNG inside the DLC PKG (the add-on union layer overrides the game's app0 copy).
+// The embedded table is from CUSA00265, so the feature is gated to that game - other title
+// IDs keep their own table untouched.
+function coverSupportedGame() {
+  return $('dlcPrefix').value.trim() === 'EP4433-CUSA00265_00'
+    && $('dlcTitleId').value.trim().toUpperCase() === 'CUSA00265';
+}
+function coverWanted() { return $('dlcCover').checked && coverSupportedGame(); }
+
+async function makeCoverPng(iconBytes) {
+  // the game's own covers are 360x360 PNGs; contain-fit the picked icon the same way
+  const url = URL.createObjectURL(new Blob([iconBytes], { type: 'image/png' }));
+  try {
+    const img = await new Promise((res, rej) => {
+      const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('decode failed')); i.src = url;
+    });
+    const c = document.createElement('canvas'); c.width = 360; c.height = 360;
+    const ctx = c.getContext('2d');
+    const scale = Math.min(360 / img.width, 360 / img.height);
+    const w = Math.max(1, Math.round(img.width * scale)), h = Math.max(1, Math.round(img.height * scale));
+    ctx.drawImage(img, (360 - w) / 2, (360 - h) / 2, w, h);
+    const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function collectPackRecords(currentPid, title) {
+  // one record per pack ever built on this device (so several custom-pack PKGs keep their
+  // covers even though each PKG overrides the shared PS4ProductCodes.bin), current pack last
+  const s = loadState();
+  const recs = [], seen = new Set([String(currentPid)]);
+  for (const label of Object.keys(s.slots || {})) {
+    const e = s.slots[label] || {};
+    const pid = e.packid != null ? String(e.packid) : (label.slice(0, 2) === 'CS' ? label.slice(2).replace(/^0+(?=\d)/, '') : null);
+    if (!pid || !/^\d+$/.test(pid) || seen.has(pid) || Number(pid) > 4294967295) continue;
+    seen.add(pid);
+    recs.push({ packId: pid, name: e.name || ('Custom Skin Pack ' + pid) });
+  }
+  recs.push({ packId: String(currentPid), name: title });
+  return recs;
 }
 
 function serializeCurrentPck() {
@@ -147,6 +195,20 @@ async function onBuild() {
     const iconBytes = currentIconBytes();
     if (iconBytes) log('Icon: 512x512 PNG, ' + iconBytes.length + ' bytes');
 
+    // in-game cover (checkbox; only offered for the game the embedded table belongs to)
+    let coverPng = null, productCodesBin = null;
+    if (coverWanted() && iconBytes) {
+      if (Number(packId) > 4294967295) {
+        log('Pack ID is too large for a product-codes record - skipping the in-game cover.');
+      } else {
+        const recs = collectPackRecords(packId, title);
+        coverPng = await makeCoverPng(iconBytes);
+        productCodesBin = PkgBuild.patchProductCodesBin(recs);
+        log('In-game cover: DLCImages/CS' + Number(packId) + '_360x360.png + PS4ProductCodes.bin ('
+          + productCodesBin.length + ' B, ' + recs.length + ' custom record' + (recs.length === 1 ? '' : 's') + ')');
+      }
+    }
+
     const { bytes } = serializeCurrentPck();
     log('Pack: ' + title + ' | pack ID ' + packId + ' | content ID ' + contentId + ' | version ' + version);
     log('Building (all on-device)...');
@@ -187,15 +249,19 @@ async function onBuild() {
     const payload = {
       pckBytes: bytes.buffer, contentId, folderLabel: label, title, titleId, version,
       iconPng: iconBytes ? iconBytes.buffer : null,
+      coverPng: coverPng ? coverPng.buffer : null,
+      productCodesBin: productCodesBin ? productCodesBin.buffer : null,
       keys: window.LIBORBIS_KEYS || LIBORBIS_KEYS,
     };
-      w.postMessage(payload, [bytes.buffer].concat(iconBytes ? [iconBytes.buffer] : []));
+      w.postMessage(payload, [bytes.buffer].concat(iconBytes ? [iconBytes.buffer] : [])
+        .concat(coverPng ? [coverPng.buffer] : [])
+        .concat(productCodesBin ? [productCodesBin.buffer] : []));
     } else {
       // main-thread fallback (e.g. Blob-URL workers blocked on file:// pages)
       log('(running on the main thread - the page may pause briefly)');
       window.PkgBuild.buildSkinPackDlc({
         pckBytes: bytes, contentId, folderLabel: label, title, titleId, version,
-        iconPng: iconBytes, keys: LIBORBIS_KEYS, log,
+        iconPng: iconBytes, coverPng, productCodesBin, keys: LIBORBIS_KEYS, log,
       }).then((r) => {
         handleMsg({ done: true, pkg: r.pkg.buffer.slice(0, r.totalSize), size: r.totalSize });
       }).catch((err) => handleMsg({ done: false, error: String((err && err.stack) || err) }));
