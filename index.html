@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PCK Skin Editor + PS4 DLC Builder</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="silkscreen.css">
+<style>
+/* Retro flat UI: pixel font, square boxes, no curves, no shadows, no gradients. */
+:root{--bg:#0a0a0a;--card:#101010;--fg:#e6e6e6;--mute:#8c8c8c;--line:#3f3f3f;--acc:#3ecf3e;--danger:#ff5b5b}
+*{box-sizing:border-box;border-radius:0 !important;box-shadow:none !important}
+html{-webkit-font-smoothing:none;text-rendering:optimizeSpeed}
+body{margin:0;padding:16px 12px 32px;background:var(--bg);color:var(--fg);
+  font:12px/1.7 'Silkscreen',monospace;max-width:720px;margin-inline:auto}
+h1{font-size:clamp(14px,4.2vw,18px);margin:8px 0 16px;text-transform:uppercase;border-bottom:2px solid var(--line);padding-bottom:10px}
+.box{background:var(--card);border:2px solid var(--line);padding:12px;margin-bottom:16px}
+button,.btn{font:inherit;font-weight:400;padding:10px 14px;border:2px solid var(--fg);
+  background:var(--card);color:var(--fg);cursor:pointer;display:inline-block;text-transform:uppercase;line-height:1.2}
+button:hover,.btn:hover{background:var(--fg);color:var(--bg)}
+button:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button.main,.btn.main{background:var(--acc);border-color:var(--acc);color:#000}
+button.main:hover,.btn.main:hover{background:var(--card);color:var(--acc)}
+button.del{border-color:var(--danger);color:var(--danger)}
+button.del:hover{background:var(--danger);color:#000}
+button:disabled,.btn:disabled{opacity:.45;cursor:not-allowed}
+input[type=text],input[type=number],select{font:inherit;padding:8px 10px;border:2px solid var(--line);
+  background:#000;color:var(--fg);width:100%}
+label{display:block;font-size:10px;color:var(--mute);margin:10px 0 4px;text-transform:uppercase}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.skin{display:flex;gap:12px;margin-bottom:12px;padding-bottom:12px;border-bottom:2px solid var(--line)}
+.skin:last-child{border:0;margin:0;padding:0}
+.skin img{width:96px;height:96px;image-rendering:pixelated;border:2px solid var(--line);
+  background:repeating-conic-gradient(#1d1d1d 0 25%,#000 0 50%) 0 0/16px 16px;flex:none;object-fit:contain}
+.skin .info{flex:1;min-width:0}
+.skin select{margin-top:6px}
+.small{font-size:10px;color:var(--mute);word-break:break-all;line-height:1.7}
+#msg{white-space:pre-wrap;font-size:10px;margin:10px 0 0;color:var(--mute)}
+#msg.err{color:var(--danger)}
+details{margin:8px 0}
+summary{cursor:pointer;font-size:10px;color:var(--mute);text-transform:uppercase}
+#buildInfo{margin-bottom:6px}
+#buildBtn{margin-top:10px}
+#buildLog{white-space:pre-wrap;margin:10px 0 0}
+#iconPreviewBox{display:none;align-items:flex-end;gap:10px;margin-top:8px}
+#iconPreviewBox img{width:64px;height:64px;image-rendering:pixelated;border:2px solid var(--line);background:#000}
+footer-note,footer p.small{margin-top:16px}
+@media (max-width:480px){.skin img{width:72px;height:72px}}
+
+</style>
+</head>
+<body>
+<h1>PCK Skin Editor</h1>
+
+<div class="box">
+  <div class="row">
+    <label class="btn main" style="margin:0">Open .pck<input id="openFile" type="file" style="display:none"></label>
+    <button id="newBtn">New pack</button>
+    <button id="saveBtn" class="main" disabled>Save .pck</button>
+  </div>
+  <div id="msg">Open a skin pack .pck (e.g. Pack4thBirthday.pck) to begin. Always keep a copy of the original.</div>
+</div>
+
+<div id="editor" style="display:none">
+  <div class="box">
+    <div id="fileInfo" class="small"></div>
+    <label>Pack name (shown in game, all languages)</label>
+    <input id="packName" type="text">
+    <label>Pack ID (PACKID)</label>
+    <input id="packId" type="text" inputmode="numeric">
+    <label>Next new skin ID number (used for dlcskinXXXXXXXX.png)</label>
+    <input id="nextId" type="number">
+    <div class="row" style="margin-top:10px">
+      <label class="btn" style="margin:0;color:var(--fg)">+ Add skin PNG(s)<input id="addFile" type="file" accept="image/png" multiple style="display:none"></label>
+      <button id="freeAll">Mark all skins free</button>
+      <button id="rndBtn">Randomise IDs</button>
+    </div>
+  </div>
+  <div class="box" id="skins"></div>
+</div>
+
+<input id="replaceFile" type="file" accept="image/png" style="display:none">
+
+<p class="small" style="margin-top:16px">Unofficial community tool. Not affiliated with Mojang, Microsoft or Sony. Always keep a backup of the original .pck. Made for little-endian (PS4-style) Legacy Edition packs; big-endian files from Xbox 360, PS3 and Wii U aren't supported. File-format knowledge comes from the Legacy Edition modding community (for example PCK Studio). The <b>Build DLC</b> feature is a JavaScript port of the package-building part of <a href="https://github.com/OpenOrbis/LibOrbisPkg" rel="noopener">OpenOrbis LibOrbisPkg</a> (LGPL-3.0); this port is likewise released under the LGPL-3.0. UI font: Silkscreen by Jason Kottke (via Google Fonts, OFL 1.1), embedded so the page stays fully offline. Everything runs on this device; the page makes no network requests.</p>
+
+<script id="core">
+// ---------- PCK core (little-endian, PS4 layout) ----------
+function PckReader(u8){this.u8=u8;this.dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);this.p=0}
+PckReader.prototype.u32=function(){
+  if(this.p+4>this.u8.length)throw new Error('Unexpected end of file');
+  const v=this.dv.getUint32(this.p,true);this.p+=4;return v};
+PckReader.prototype.str=function(){
+  const n=this.u32();
+  if(n>100000||this.p+n*2+4>this.u8.length)throw new Error('Bad string length '+n);
+  let s='';for(let i=0;i<n;i++)s+=String.fromCharCode(this.dv.getUint16(this.p+i*2,true));
+  this.p+=n*2+4;return s};
+
+function parsePck(u8){
+  const r=new PckReader(u8);
+  const m={type:r.u32(),lookup:[],xml:null,files:[]};
+  if(m.type>10){
+    const sw=(((m.type&255)<<24)|(((m.type>>>8)&255)<<16)|(((m.type>>>16)&255)<<8)|(m.type>>>24))>>>0;
+    if(sw<=10)throw new Error('This looks like a big-endian PCK (Xbox 360 / PS3 / Wii U). This tool only supports little-endian files such as PS4.');
+    throw new Error('Not a PCK file (first value '+m.type+')');
+  }
+  const n=r.u32();
+  if(n>1000)throw new Error('Not a PCK file (lookup count '+n+')');
+  for(let i=0;i<n;i++){const idx=r.u32();m.lookup.push([idx,r.str()])}
+  if(m.lookup.some(l=>l[1]==='XMLVERSION'))m.xml=r.u32();
+  const fc=r.u32();
+  if(fc>100000)throw new Error('Not a PCK file (file count '+fc+')');
+  const ents=[];
+  for(let i=0;i<fc;i++){const size=r.u32(),type=r.u32(),name=r.str();ents.push({size,type,name})}
+  const nameOf=k=>{const l=m.lookup.find(l=>l[0]===k);return l?l[1]:('#'+k)};
+  for(const e of ents){
+    const pc=r.u32(),props=[];
+    for(let i=0;i<pc;i++){const k=r.u32();props.push([nameOf(k),r.str()])}
+    if(r.p+e.size>u8.length)throw new Error('File data runs past end');
+    m.files.push({name:e.name,type:e.type,props,data:u8.slice(r.p,r.p+e.size)});
+    r.p+=e.size;
+  }
+  m.trailing=u8.length-r.p;
+  return m;
+}
+
+function writePck(m){
+  const chunks=[];let total=0;
+  const push=a=>{chunks.push(a);total+=a.length};
+  const U=v=>{const a=new Uint8Array(4);new DataView(a.buffer).setUint32(0,v,true);push(a)};
+  const S=s=>{U(s.length);const a=new Uint8Array(s.length*2);const dv=new DataView(a.buffer);
+    for(let i=0;i<s.length;i++)dv.setUint16(i*2,s.charCodeAt(i),true);push(a);U(0)};
+  const keyIdx=name=>{let l=m.lookup.find(l=>l[1]===name);
+    if(!l){l=[m.lookup.reduce((a,b)=>Math.max(a,b[0]),-1)+1,name];m.lookup.push(l)}return l[0]};
+  for(const f of m.files)for(const p of f.props)keyIdx(p[0]);   // make sure every key exists first
+  U(m.type);U(m.lookup.length);
+  for(const [i,n] of m.lookup){U(i);S(n)}
+  if(m.lookup.some(l=>l[1]==='XMLVERSION'))U(m.xml==null?1:m.xml);
+  U(m.files.length);
+  for(const f of m.files){U(f.data.length);U(f.type);S(f.name)}
+  for(const f of m.files){
+    U(f.props.length);
+    for(const [k,v] of f.props){U(keyIdx(k));S(v)}
+    push(f.data);
+  }
+  const out=new Uint8Array(total);let o=0;for(const c of chunks){out.set(c,o);o+=c.length}
+  return out;
+}
+
+function pngSize(u8){
+  const sig=[137,80,78,71,13,10,26,10];
+  if(u8.length<24||sig.some((b,i)=>u8[i]!==b))return null;
+  const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+  return [dv.getUint32(16),dv.getUint32(20)];
+}
+function fixAnim(f){
+  // bit 0x40000 = 64x64 texture, 0x80000 = slim (Alex) model. 64x32 skins must NOT have 0x40000.
+  const s=pngSize(f.data);if(!s)return false;
+  const cur=getProp(f,'ANIM');let v=(Number(cur||'0')>>>0);const old=v;
+  if(s[1]===32)v=(v&~0x40000)>>>0;
+  else if(s[1]===64&&!(v&0x80000))v=(v|0x40000)>>>0;
+  if(v!==old||cur==null){setProp(f,'ANIM','0x'+v.toString(16));return v!==old}
+  return false;
+}
+
+// ---------- localisation.loc (big-endian blob inside the pck) ----------
+function parseLoc(u8){
+  const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);let p=0;
+  const i32=()=>{const v=dv.getUint32(p);p+=4;return v},u16=()=>{const v=dv.getUint16(p);p+=2;return v};
+  const td=new TextDecoder('utf-8');
+  const str=()=>{const n=u16();if(p+n>u8.length)throw new Error('bad loc');const s=td.decode(u8.subarray(p,p+n));p+=n;return s};
+  const loc={type:i32()};
+  if(loc.type!==2)throw new Error('unsupported loc type '+loc.type);
+  const nl=i32();loc.uniq=u8[p++];
+  if(loc.uniq!==0)throw new Error('unsupported loc (unique ids)');
+  const nk=i32();if(nk>100000||nl>1000)throw new Error('bad loc');
+  loc.keys=[];for(let i=0;i<nk;i++)loc.keys.push(str());
+  const table=[];for(let i=0;i<nl;i++){const c=str();table.push([c,i32()])}
+  loc.langs=[];
+  for(const [code,size] of table){
+    const start=p;const ver=i32();const flag=u8[p++];const c=str();const cnt=i32();
+    const strings=[];for(let i=0;i<cnt;i++)strings.push(str());
+    if(p-start!==size)throw new Error('loc block size mismatch');
+    loc.langs.push({code:c,ver,flag,strings});
+  }
+  return loc;
+}
+function writeLoc(loc){
+  const te=new TextEncoder();const parts=[];let total=0;
+  const push=a=>{parts.push(a);total+=a.length};
+  const I=v=>{const a=new Uint8Array(4);new DataView(a.buffer).setUint32(0,v);push(a)};
+  const S=s=>{const b=te.encode(s);const a=new Uint8Array(2+b.length);new DataView(a.buffer).setUint16(0,b.length);a.set(b,2);push(a)};
+  const sizeOf=l=>4+1+2+te.encode(l.code).length+4+l.strings.reduce((n,s)=>n+2+te.encode(s).length,0);
+  I(loc.type);I(loc.langs.length);push(new Uint8Array([loc.uniq]));I(loc.keys.length);
+  loc.keys.forEach(S);
+  for(const l of loc.langs){S(l.code);I(sizeOf(l))}
+  for(const l of loc.langs){I(l.ver);push(new Uint8Array([l.flag]));S(l.code);I(l.strings.length);l.strings.forEach(S)}
+  const out=new Uint8Array(total);let o=0;for(const c of parts){out.set(c,o);o+=c.length}
+  return out;
+}
+function locGetName(loc){
+  const i=loc.keys.indexOf('IDS_DISPLAY_NAME');if(i<0)return '';
+  const l=loc.langs.find(l=>l.code==='en-GB')||loc.langs.find(l=>l.code==='en-EN')||loc.langs[0];
+  return l&&l.strings[i]!=null?l.strings[i]:'';
+}
+function locSetName(loc,name){
+  let i=loc.keys.indexOf('IDS_DISPLAY_NAME');
+  if(i<0){loc.keys.unshift('IDS_DISPLAY_NAME');loc.langs.forEach(l=>l.strings.unshift(''));i=0}
+  loc.langs.forEach(l=>{l.strings[i]=name});
+}
+const LOC_LANGS=['cs-CS','cs-CZ','da-DA','da-DK','de-DE','el-EL','el-GR','en-EN','en-GB','es-ES','es-MX','fi-FI','fr-FR','it-IT','ja-JP','ko-KR','la-LAS','nb-NO','nl-NL','no-NO','pl-PL','pt-BR','pt-PT','ru-RU','sk-SK','sv-SE','sv-SV','tr-TR','zh-CHT','zh-CN','zh-HANS','zh-HANT'];
+function newPackModel(name,packId){
+  const loc={type:2,uniq:0,keys:['IDS_DISPLAY_NAME'],langs:LOC_LANGS.map(c=>({code:c,ver:2,flag:0,strings:[name]}))};
+  const inner={type:3,xml:1,lookup:['XMLVERSION','OFFSET','DISPLAYNAME','THEMENAME','FREE','CREDIT','BOX','CAPEPATH','ANIM','GAME_FLAGS','DISPLAYNAMEID'].map((n,i)=>[i,n]),files:[]};
+  const outer={type:3,xml:null,lookup:[[0,'PACKID'],[1,'PACKVERSION'],[2,'DATAPATH']],files:[
+    {name:'0',type:4,props:[['PACKID',String(packId)],['PACKVERSION','0']],data:new Uint8Array(0)},
+    {name:'localisation.loc',type:6,props:[],data:writeLoc(loc)},
+    {name:'Skins.pck',type:11,props:[],data:writePck(inner)}]};
+  return {outer,inner};
+}
+function randInt(a,b){
+  let x;try{const u=new Uint32Array(1);crypto.getRandomValues(u);x=u[0]/4294967296}catch(e){x=Math.random()}
+  return a+Math.floor(x*(b-a+1));
+}
+function getProp(f,k){const p=f.props.find(p=>p[0]===k);return p?p[1]:null}
+function setProp(f,k,v){const p=f.props.find(p=>p[0]===k);if(p)p[1]=v;else f.props.push([k,v])}
+</script>
+
+<script src="keys.js"></script>
+<script src="crypto.js"></script>
+<script src="pfs.js"></script>
+<script src="pkg.js"></script>
+<script src="worker.js"></script>
+<script id="ui">
+// ---------- UI ----------
+let outer=null,inner=null,loc=null,locName0='',isNew=false,fname='skins.pck',urls=[];
+const $=id=>document.getElementById(id);
+const msg=(t,err)=>{const e=$('msg');e.textContent=t;e.className=err?'err':''};
+const readFile=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(new Uint8Array(r.result));r.onerror=()=>rej(r.error);r.readAsArrayBuffer(f)});
+const isSkin=f=>/\.png$/i.test(f.name)&&/skin/i.test(f.name);
+const idNum=f=>{const m=/dlcskin(\d+)\.png$/i.exec(f.name);return m?parseInt(m[1],10):null};
+
+$('openFile').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{
+    const m=parsePck(await readFile(file));
+    fname=file.name;
+    const sk=m.files.find(f=>f.name==='Skins.pck');
+    if(sk){outer=m;inner=parsePck(sk.data)}
+    else if(m.lookup.some(l=>l[1]==='XMLVERSION')){outer=null;inner=m}
+    else throw new Error('This pck has no Skins.pck inside and is not a skins archive.');
+    isNew=false;showLoaded();
+  }catch(err){msg('Could not read file: '+err.message,true)}
+  e.target.value='';
+};
+
+
+function showLoaded(){
+  const nums=inner.files.map(idNum).filter(n=>n!=null);
+  const pid=outer?outer.files.map(f=>getProp(f,'PACKID')).find(v=>v!=null):null;
+  const pn=/^\d+$/.test(pid||'')?parseInt(pid,10):null;
+  $('nextId').value=nums.length?Math.max(...nums)+1:randInt(10000000,99980000);
+  $('packId').value=pid==null?'':pid;
+  $('packId').disabled=pid==null;
+  loc=null;
+  const lf=outer&&outer.files.find(f=>f.name==='localisation.loc');
+  if(lf){try{loc=parseLoc(lf.data)}catch(err){loc=null}}
+  locName0=loc?locGetName(loc):'';
+  $('packName').value=locName0;
+  $('packName').disabled=!loc;
+  $('packName').placeholder=loc?'':'(name editing not available for this file)';
+  $('fileInfo').textContent=fname+' · '+(outer?'skin pack (outer + inner Skins.pck)':'bare Skins.pck')+' · '+inner.files.filter(isSkin).length+' skins';
+  $('editor').style.display='block';$('saveBtn').disabled=false;
+  const tr=(outer?outer.trailing:inner.trailing)||0;
+  msg((isNew?'Started a new pack. Set its name and pack ID, then add skin PNGs.':'Loaded '+fname+'.')+(tr?'\nWarning: '+tr+' unread byte(s) at the end of the file will be dropped when you save.':''),!!tr);
+  render();
+}
+$('newBtn').onclick=()=>{
+  const m=newPackModel('My Skin Pack',String(randInt(100000,999999)));
+  outer=m.outer;inner=m.inner;fname='MySkinPack.pck';isNew=true;showLoaded();
+};
+
+function render(){
+  urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
+  const box=$('skins');box.textContent='';
+  inner.files.forEach((f,i)=>{
+    if(!isSkin(f))return;
+    const url=URL.createObjectURL(new Blob([f.data],{type:'image/png'}));urls.push(url);
+    const d=document.createElement('div');d.className='skin';
+    const img=document.createElement('img');img.src=url;d.appendChild(img);
+    const info=document.createElement('div');info.className='info';
+    const nm=document.createElement('input');nm.type='text';nm.value=getProp(f,'DISPLAYNAME')||'';
+    nm.placeholder='Display name';nm.oninput=()=>{setProp(f,'DISPLAYNAME',nm.value);f.props=f.props.filter(p=>p[0]!=='DISPLAYNAMEID')};
+    info.appendChild(nm);
+    const sel=document.createElement('select');
+    const anim=getProp(f,'ANIM')||'0x0';
+    const opts=[['0x0','Classic 64x32 (0x0)'],['0x40000','Classic 64x64 (0x40000)'],['0x80000','Slim/Alex 64x64 (0x80000)']];
+    if(!opts.some(o=>o[0]===anim))opts.push([anim,'Custom ('+anim+')']);
+    opts.forEach(o=>{const op=document.createElement('option');op.value=o[0];op.textContent=o[1];if(o[0]===anim)op.selected=true;sel.appendChild(op)});
+    sel.onchange=()=>setProp(f,'ANIM',sel.value);
+    sel.style.marginTop='6px';info.appendChild(sel);
+    const fl=document.createElement('label');fl.style.cssText='display:flex;gap:6px;align-items:center;margin:6px 0 0;font-size:13px;color:var(--fg)';
+    const cb=document.createElement('input');cb.type='checkbox';cb.checked=getProp(f,'FREE')==='1';
+    cb.onchange=()=>{if(cb.checked)setProp(f,'FREE','1');else f.props=f.props.filter(p=>p[0]!=='FREE')};
+    fl.append(cb,document.createTextNode('Free / unlocked (FREE=1)'));info.appendChild(fl);
+    const sz=pngSize(f.data);
+    const meta=document.createElement('div');meta.className='small';
+    const extra=f.props.filter(p=>p[0]==='BOX').length;
+    meta.textContent=f.name+' · '+(sz?sz[0]+'x'+sz[1]:'?')+(extra?' · '+extra+' extra model box(es)':'');
+    info.appendChild(meta);
+    const row=document.createElement('div');row.className='row';row.style.marginTop='6px';
+    const rep=document.createElement('button');rep.textContent='Replace';rep.onclick=()=>{replaceTarget=f;$('replaceFile').click()};
+    const exp=document.createElement('button');exp.textContent='Export';exp.onclick=()=>download(f.data,f.name.split('/').pop(),'image/png');
+    const del=document.createElement('button');del.textContent='Delete';del.className='del';
+    del.onclick=()=>{if(confirm('Delete this skin?')){inner.files.splice(i,1);render()}};
+    row.append(rep,exp,del);info.appendChild(row);
+    d.appendChild(info);box.appendChild(d);
+  });
+  if(!box.children.length)box.textContent='No skins in this file.';
+}
+
+let replaceTarget=null;
+$('replaceFile').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';
+  if(!file||!replaceTarget)return;
+  const data=await readFile(file);const bad=checkPng(data,file.name);
+  if(bad){msg(bad,true);return}
+  replaceTarget.data=data;fixAnim(replaceTarget);msg('Replaced '+replaceTarget.name+'.');render();
+};
+
+function checkPng(data,name){
+  const s=pngSize(data);
+  if(!s)return name+' is not a PNG file.';
+  if(!((s[0]===64&&s[1]===64)||(s[0]===64&&s[1]===32)))return name+' is '+s[0]+'x'+s[1]+'. Skins must be 64x64 or 64x32.';
+  return null;
+}
+
+$('rndBtn').onclick=()=>{
+  const skins=inner.files.filter(isSkin);
+  const start=randInt(10000000,99980000);
+  skins.forEach((f,i)=>{f.name='Skins/dlcskin'+String(start+i).padStart(8,'0')+'.png'});
+  $('nextId').value=start+skins.length;
+  let t='Skin IDs now start at '+start+'.';
+  if(!$('packId').disabled){const pid=randInt(100000,999999);$('packId').value=pid;t='New pack ID '+pid+'. '+t}
+  msg(t+'\nThis makes your pack a different pack from earlier builds, so it installs next to them instead of updating them.');
+  render();
+};
+$('freeAll').onclick=()=>{inner.files.filter(isSkin).forEach(f=>setProp(f,'FREE','1'));msg('All skins marked free.');render()};
+$('addFile').onchange=async e=>{
+  const files=[...e.target.files];e.target.value='';
+  let n=parseInt($('nextId').value,10);const notes=[];
+  if(isNaN(n)){msg('Enter a valid next skin ID first.',true);return}
+  for(const file of files){
+    const data=await readFile(file);const bad=checkPng(data,file.name);
+    if(bad){notes.push(bad);continue}
+    let id=n;
+    while(inner.files.some(f=>idNum(f)===id))id++;
+    n=id+1;
+    const idStr=String(id).padStart(8,'0');
+    const nameNoExt=file.name.replace(/\.png$/i,'');
+    inner.files.push({name:'Skins/dlcskin'+idStr+'.png',type:0,
+      props:[['DISPLAYNAME',nameNoExt],['ANIM','0x0'],['FREE','1']],data});
+    fixAnim(inner.files[inner.files.length-1]);
+    notes.push('Added '+nameNoExt+' as dlcskin'+idStr+'.png');
+  }
+  $('nextId').value=n;
+  msg(notes.join('\n'),notes.some(t=>!t.startsWith('Added')));render();
+};
+
+function download(bytes,name,type){
+  const url=URL.createObjectURL(new Blob([bytes],{type:type||'application/octet-stream'}));
+  const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+
+$('saveBtn').onclick=()=>{
+  if(outer&&!$('packId').disabled&&!/^\d+$/.test($('packId').value.trim())){msg('Pack ID must be a whole number.',true);return}
+  try{
+    const fixed=inner.files.filter(isSkin).filter(fixAnim).length;
+    let bytes;
+    if(outer){
+      const sk=outer.files.find(f=>f.name==='Skins.pck');
+      sk.data=writePck(inner);
+      if(loc){const nm=$('packName').value.trim();if(nm&&(isNew||nm!==locName0)){locSetName(loc,nm);const lf=outer.files.find(f=>f.name==='localisation.loc');lf.data=writeLoc(loc)}}
+      for(const f of outer.files){if(getProp(f,'PACKID')!=null&&!$('packId').disabled)setProp(f,'PACKID',$('packId').value.trim())}
+      bytes=writePck(outer);
+    }else bytes=writePck(inner);
+    const out=isNew?fname:fname.replace(/\.pck$/i,'')+'_edited.pck';
+    download(bytes,out);
+    msg('Saved '+out+' ('+bytes.length+' bytes). Check your Downloads folder.'+(fixed?'\nAuto-corrected the 64x64 flag on '+fixed+' skin(s) to match their PNG size.':''));
+  }catch(err){msg('Save failed: '+err.message,true)}
+};
+</script>
+<script src="build-ui.js"></script>
+</body>
+</html>
