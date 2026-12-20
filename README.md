@@ -40,3 +40,4 @@ The output was verified byte-identical against the C# `PkgTool.Core pkg_build` r
 Unofficial community tool. Not affiliated with Mojang, Microsoft or Sony. For use on jailbroken consoles you own; always keep a backup of the original `.pck`. Big-endian packs (Xbox 360 / PS3 / Wii U) are not supported.
 
 UI font: [Silkscreen](https://fonts.google.com/specimen/Silkscreen) by Jason Kottke (OFL 1.1).
+
