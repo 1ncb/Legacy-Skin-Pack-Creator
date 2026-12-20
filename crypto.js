@@ -92,7 +92,7 @@ function hmacSha256(key, data) {
   ipad.fill(0x36); opad.fill(0x5c);
   for (let i = 0; i < k.length; i++) { ipad[i] ^= k[i]; opad[i] ^= k[i]; }
   const inner = Array.isArray(data) ? data.concat([ipad]) : [ipad, data];
-  // order: hash(ipad \u2026 data)
+  // order: hash(ipad ‖ data)
   const parts = Array.isArray(data) ? [ipad].concat(data) : [ipad, data];
   const innerHash = sha256(parts);
   return sha256([opad, innerHash]);
