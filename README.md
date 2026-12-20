@@ -99,7 +99,7 @@ Other regions use a different title ID and content ID prefix. Only the EU versio
 
 ## Run it locally
 
-It is a single HTML file. Download `index.html` and open it in a browser, or serve the folder:
+It is a single HTML file. Download `pck-skin-editor-build.html` and open it in a browser, or serve the folder:
 
 ```
 python3 -m http.server 8000
