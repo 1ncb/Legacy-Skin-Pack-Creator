@@ -199,7 +199,162 @@ function placeholderPng(w, h) {
   ]);
 }
 
-// ---------------------------------------------------------------- GP4-free pkg builder
+// ---------------------------------------------------------------- in-game covers (PS4ProductCodes.bin)
+// The game resolves each pack's in-game cover art from `Orbis/DLCImages/<code>_360x360.png`,
+// where <code> comes from the pack's record in `Orbis/PS4ProductCodes.bin`, matched by the
+// numeric pack ID stored in the PCK. Official records run 512..4504 (skin/mash-up/texture/
+// map/bundle packs); custom packs (CS labels) have no record, so their covers fall back to
+// the default placeholder. Fix: embed the game's own table (dumped from CUSA00265 via FTP,
+// 86 records, 7774 bytes), append one record per custom pack at build time, and ship both
+// the patched table and the 360x360 cover PNG inside the DLC PKG - the add-on layer is
+// union-mounted into the game's app0, so the game sees the patched table and the cover.
+function buildProductCodesHeader() {
+  // the 161-byte table header: title ID + content-ID fragments + region marker, zero padded
+  const h = new Uint8Array(0xA1);
+  const put = (s, off) => { for (let i = 0; i < s.length; i++) h[off + i] = s.charCodeAt(i); };
+  put('CUSA00265', 0x00);
+  put('CUSA00265-EP4433-CUSA00265_00', 0x09);
+  put('EP4433-CUSA00265_00-TEXTUREPACKS2', 0x26);
+  put('MINECRAFTPS40000', 0x5E);
+  put('EUROV', 0x99);
+  return h;
+}
+// The game's own cover/product-code table (CUSA00265, dumped from a console via FTP),
+// stored as readable records: [categoryA, categoryB, productCodeA, productCodeB,
+// displayName, imageCode, packID, uiOrder]. Serialization is asserted byte-identical
+// to the original 7774-byte binary by scripts/test_cover_pkg.js.
+const PS4_PRODUCT_CODES_RECORDS = [
+  [1, 1, 'KSP0000000000001', 'KSP0000000000001', 'Festive Skin Pack', 'SPF', 518, 23],
+  [1, 1, 'KSP0000000000002', 'KSP0000000000002', 'Skin Pack 1', 'SP1', 512, 1],
+  [1, 1, 'KSP0000000000003', 'KSP0000000000003', 'Battle & Beasts', 'SPC', 520, 2],
+  [1, 1, 'KSP0000000000004', 'KSP0000000000004', 'Skin Pack 2', 'SP2', 513, 3],
+  [1, 1, 'KSP0000000000005', 'KSP0000000000005', 'Battle & Beasts 2', 'SPZ', 522, 4],
+  [1, 1, 'KSP0000000000006', 'KSP0000000000006', 'Skin Pack 3', 'SP3', 514, 5],
+  [1, 4, 'KSP0000000000018', 'KSP0000000000018', 'The Simpsons Skin Pack', 'SPSI', 533, 7],
+  [1, 1, 'KSP0000000000016', 'KSPB000000000002', 'Star Wars Classic Skin Pack', 'SPSW1', 524, 8],
+  [1, 1, 'KSP0000000000017', 'KSPB000000000002', 'Star Wars Rebels Skin Pack', 'SPSWR', 536, 9],
+  [1, 1, 'KSP0000000000014', 'KSPB000000000001', 'Doctor Who Skins Volume I', 'SPD1', 532, 10],
+  [1, 1, 'KSP0000000000015', 'KSPB000000000001', 'Doctor Who Skins Volume II', 'SPD2', 537, 11],
+  [1, 1, 'KSPB000000000001', 'KSPB000000000001', 'Doctor Who Skins I & II Bundle', 'SPDB', 4503, 12],
+  [1, 1, 'KSP0000000000022', 'KSPB000000000002', 'Star Wars Prequel Skin Pack', 'SPSWP', 525, 14],
+  [1, 1, 'KSP0000000000025', 'KSP0000000000025', 'Biome Settlers Pack 1', 'SPBS1', 538, 16],
+  [1, 1, 'KSP0000000000026', 'KSP0000000000026', 'Story Mode Skin Pack', 'SPSM', 540, 17],
+  [1, 1, 'KSP0000000000028', 'KSP0000000000028', 'Redstone Specialists Skin Pack', 'SPRS', 541, 19],
+  [1, 1, 'KSP0000000000030', 'KSP0000000000030', 'Campfire Tales Skin Pack', 'SPCT', 542, 22],
+  [1, 1, 'KSP0000000000031', 'KSP0000000000031', 'Villains Skin Pack', 'SPVI', 552, 27],
+  [1, 1, 'KSP0000000000032', 'KSP0000000000032', 'Mini Game Masters Skin Pack', 'SPMM', 553, 28],
+  [1, 1, 'KSP0000000000033', 'KSP0000000000033', 'Power Rangers Skin Pack', 'SPPR', 554, 29],
+  [1, 1, 'KSP0000000000035', 'KSP0000000000035', 'Magic The Gathering Skin Pack', 'SPMTG', 557, 30],
+  [1, 1, 'KSP0000000000034', 'KSP0000000000034', 'Mini Game Heroes Skin Pack', 'SPMH', 555, 30],
+  [1, 1, 'KSP0000000000027', 'KSP0000000000027', 'Biome Settlers Pack 2', 'SPBS2', 539, 32],
+  [1, 1, 'KSP0000000000036', 'KSP0000000000036', 'Strangers Biome Settlers 3 Skin Pack', 'SPBS3', 558, 33],
+  [1, 1, 'KSP0000000000037', 'KSP0000000000037', 'Stranger Things Skin Pack', 'SPST', 559, 34],
+  [1, 1, 'KSP0000000000040', 'KSP0000000000040', 'Moana Character Pack', 'SPMO', 562, 35],
+  [1, 1, 'KSP0000000000041', 'KSP0000000000041', 'Star Wars Sequel Skin Pack', 'SPSWS', 565, 36],
+  [1, 1, 'KSP0000000000042', 'KSP0000000000042', 'Classic Skin Pack 1', 'CSP1', 567, 37],
+  [1, 1, 'KSP0000000000043', 'KSP0000000000043', 'FINAL FANTASY XV Skin Pack', 'SPFF', 566, 38],
+  [1, 1, 'KSP0000000000044', 'KSP0000000000044', 'The Incredibles Skin Pack', 'SPIN', 568, 39],
+  [1, 1, 'KSP0000000000045', 'KSP0000000000045', 'Solo A Star Wars Story Pack', 'SPSS', 569, 40],
+  [1, 1, 'KSP0000000000046', 'KSP0000000000046', 'From The Shadows Skin Pack', 'SPFTS', 572, 41],
+  [1, 5, 'KSP0000000000020', 'KSP0000000000020', 'Minecon 2015 Skin Pack', 'SPMC15', 547, 13],
+  [1, 5, 'KSP0000000000029', 'KSP0000000000029', 'Minecon 2016 Skin Pack', 'SPMC16', 550, 20],
+  [1, 5, 'KSP0000000000038', 'KSP0000000000038', 'Minecon Earth 2017', 'SPMC17', 560, 35],
+  [1, 5, 'KSP0000000000007', 'KSP0000000000007', 'Birthday Skin Pack', 'SPB', 519, 50],
+  [1, 5, 'KSP0000000000023', 'KSP0000000000023', '2nd Birthday Skin Pack', 'SPB2', 549, 51],
+  [1, 5, 'KSP0000000000021', 'KSP0000000000021', '3rd Birthday Skin Pack', 'SPB3', 546, 52],
+  [1, 5, 'KSP0000000000039', 'KSP0000000000039', '4th Birthday Skin Pack', 'SPB4', 563, 53],
+  [2, 5, 'KTP0000000000004', 'KTP0000000000004', 'Halloween Texture Pack', 'TP04', 2052, 1],
+  [3, 1, 'KMP0000000000007', 'KMP0000000000007', 'Halloween 2015', 'MPHW', 1033, 2],
+  [2, 1, 'KTP0000000000010', 'KTP0000000000010', 'Pattern Texture Pack', 'TP09', 2057, 3],
+  [2, 1, 'KTP0000000000009', 'KTP0000000000009', 'Steampunk Texture Pack', 'TP08', 2056, 4],
+  [2, 1, 'KTP0000000000008', 'KTP0000000000008', 'Cartoon Texture Pack', 'TP07', 2055, 5],
+  [2, 1, 'KTP0000000000007', 'KTP0000000000007', 'Candy Texture Pack', 'TP06', 2050, 6],
+  [2, 1, 'KTP0000000000003', 'KTP0000000000003', 'Fantasy Texture Pack', 'TP03', 2051, 7],
+  [3, 1, 'KMP0000000000005', 'KMP0000000000005', 'LittleBigPlanet', 'MPLB', 1030, 8],
+  [3, 1, 'KMP0000000000001', 'KMP0000000000001', 'Mass Effect', 'MPMA', 1024, 9],
+  [3, 1, 'KMP0000000000002', 'KMP0000000000002', 'Skyrim', 'MPSR', 1025, 10],
+  [3, 1, 'KMP0000000000009', 'KMP0000000000009', 'Fallout', 'MPFO', 1269, 11],
+  [2, 1, 'KTP0000000000002', 'KTP0000000000002', 'Natural Texture Pack', 'TP02', 2053, 12],
+  [2, 1, 'KTP0000000000001', 'KTP0000000000001', 'Plastic Texture Pack', 'TP01', 2049, 13],
+  [2, 1, 'KTP0000000000006', 'KTP0000000000006', 'City Texture Pack', 'TP05', 2054, 14],
+  [3, 1, 'KMP0000000000010', 'KMP0000000000010', 'Adventure Time', 'MPAT', 1036, 15],
+  [3, 1, 'KMP0000000000006', 'KMP0000000000006', 'Greek Mythology', 'MPGM', 1031, 16],
+  [3, 1, 'KMP0000000000008', 'KMP0000000000008', 'Chinese Mythology', 'MPCM', 1268, 17],
+  [3, 1, 'KMP0000000000004', 'KMP0000000000004', 'Festive', 'MPFE', 1029, 18],
+  [3, 1, 'KMP0000000000011', 'KMP0000000000011', 'Norse Mythology', 'MPNM', 1032, 19],
+  [3, 1, 'KMP0000000000012', 'KMP0000000000012', 'Egyptian Mythology', 'MPEM', 1039, 20],
+  [2, 1, 'KTP0000000000011', 'KTP0000000000011', 'Super Cute Texture Pack', 'TP10', 2066, 21],
+  [3, 1, 'KMP0000000000013', 'KMP0000000000013', 'Pirates Of The Caribbean', 'MPPC', 1038, 22],
+  [3, 1, 'KMP0000000000014', 'KMP0000000000014', 'The Nightmare Before Christmas', 'MPNC', 1273, 23],
+  [3, 1, 'KMP0000000000015', 'KMP0000000000015', 'Steven Universe', 'MPSU', 1275, 24],
+  [3, 1, 'KMP0000000000016', 'KMP0000000000016', 'Toy Story', 'MPTS', 1278, 25],
+  [0, 1, 'KWP0000000000001', 'KWP0000000000001', 'Battle Map Pack 1', 'MG0101', 4098, 0],
+  [0, 1, 'KWP0000000000002', 'KWP0000000000002', 'Battle Map Pack 2', 'MG0102', 4099, 1],
+  [0, 1, 'KWP0000000000003', 'KWP0000000000003', 'Battle Map Pack 3', 'MG0103', 4100, 2],
+  [0, 1, 'KWP0000000000004', 'KWP0000000000004', 'Battle Map Pack 4', 'MG0104', 4101, 3],
+  [0, 1, 'KWP0000000000005', 'KWP0000000000005', 'Halloween Battle Map', 'MG01HW', 4107, 5],
+  [0, 1, 'KWP0000000000006', 'KWP0000000000006', 'Festive Battle Map', 'MG01FE', 4108, 6],
+  [0, 1, 'KWP0000000000007', 'KWP0000000000007', 'Fallout Battle Map Pack', 'MG01FO', 4110, 7],
+  [0, 1, 'KWP0000000000008', 'KWP0000000000008', 'Glide Beasts Track Pack', 'MG0301', 4113, 8],
+  [0, 1, 'KWP0000000000009', 'KWP0000000000009', 'Glide Giants Track Pack', 'MG0302', 4114, 9],
+  [0, 1, 'KWP0000000000010', 'KWP0000000000010', 'Glide Myths Track Pack', 'MG0303', 4115, 10],
+  [0, 2, 'KWP-------------', 'KWP-------------', 'Battle Map Pack 0', 'MG0100', 4097, 0],
+  [0, 2, 'KWP-------------', 'KWP-------------', 'Tumble Map Pack 0', 'MG0200', 4103, 0],
+  [0, 2, 'KWP-------------', 'KWP-------------', 'Tumble Map Pack 1', 'MG0201', 4105, 0],
+  [0, 2, 'KWP-------------', 'KWP-------------', 'Tumble Map Pack 2', 'MG0202', 4116, 0],
+  [0, 2, 'KWP-------------', 'KWP-------------', 'Tumble Map Pack 3', 'MG0203', 4117, 0],
+  [0, 2, 'KWP-------------', 'KWP-------------', 'Glide Track Pack 0', 'MG0300', 4111, 0],
+  [0, 3, 'KMG01PASS0000001', 'KMG01PASS0000001', 'Battle Map Pack Season Pass', 'MG01PS', 4102, 4],
+  [0, 3, 'KMG03PASS0000001', 'KMG03PASS0000001', 'Glide Track Pack Season Pass', 'MG03PS', 4112, 11],
+  [4, 3, 'KBP0000000000004', 'KBP0000000000004', 'Builder\'s Bundle', 'BPBU', 4501, 0],
+  [4, 3, 'KBP0000000000003', 'KBP0000000000003', 'Spooky Bundle', 'BPSP', 4500, 1],
+  [4, 3, 'KBP0000000000005', 'KBP0000000000005', 'Merry Bundle', 'BPME', 4502, 2],
+  [4, 3, 'KSPB000000000002', 'KSPB000000000002', 'Star Wars Skin Pack Bundle', 'SPSB', 4504, 3],
+];
+
+function encodeProductCodeRecord(r) {
+  const head = new Uint8Array(8), tail = new Uint8Array(8);
+  const dh = new DataView(head.buffer), dt = new DataView(tail.buffer);
+  dh.setUint32(0, r[0], true); dh.setUint32(4, r[1], true);
+  dt.setUint32(0, r[6] >>> 0, true); dt.setUint32(4, r[7], true);
+  return [head, lpStr(r[2]), lpStr(r[3]), lpStr(r[4]), lpStr(r[5]), tail];
+}
+
+function lpStr(s) {
+  const b = new TextEncoder().encode(s);
+  const out = new Uint8Array(4 + b.length);
+  new DataView(out.buffer).setUint32(0, b.length, true);
+  out.set(b, 4);
+  return out;
+}
+
+function asciiSafe(s) { return s.replace(/[^\x20-\x7e]/g, '?'); }
+
+// patchProductCodesBin(records) -> Uint8Array: the original table with one record appended
+// per custom pack. records: [{packId (number or digit string, <= 4294967295), name, order?}]
+// Record layout (matches all 86 official records exactly):
+//   [u32 categoryA=1][u32 categoryB=1][lpstr codeA][lpstr codeB][lpstr name][lpstr imgCode]
+//   [u32 packID][u32 order]
+function patchProductCodesBin(records) {
+  const parts = [buildProductCodesHeader()];
+  for (const r of PS4_PRODUCT_CODES_RECORDS) parts.push(...encodeProductCodeRecord(r));
+  for (const r of records || []) {
+    const pid = String(r.packId);
+    if (!/^\d{1,10}$/.test(pid) || Number(pid) > 4294967295) continue;
+    const code = 'CS' + pid.padStart(14, '0');
+    const name = asciiSafe(r.name || ('Custom Skin Pack ' + pid)).slice(0, 63).trim()
+      || ('Custom Skin Pack ' + pid);
+    const img = 'CS' + Number(pid);          // leading zeros stripped, like official codes
+    parts.push(...encodeProductCodeRecord([1, 1, code, code, name, img, Number(pid), r.order || 60]));
+  }
+  return concatBytes(parts);
+}
+
+// cover file stem for a CS folder label, e.g. 'CS00000000291626' -> 'CS291626'
+function coverStemForLabel(label) {
+  const n = parseInt(label.slice(2), 10);
+  return Number.isFinite(n) && n >= 0 ? 'CS' + n : null;
+}
 const PASSCODE_DEFAULT = '00000000000000000000000000000000';
 const CONTENT_FLAGS = 0x08000000 | 0x02000000;   // Unk_x8000000 | GD_AC
 const DRM_TYPE_PS4 = 0xF;
@@ -210,6 +365,8 @@ const CONTENT_TYPE_AC = 0x1B;
 //   pckBytes, contentId (36), title, titleId, version, iconPng (Uint8Array|null),
 //   passcode?, volumeTs? ("2026-01-01 00:00:00"), cDate? ("20261220" pin | null = today UTC),
 //   folderLabel? (the 16-char CS label; used for the folder name),
+//   coverPng? (Uint8Array|null: 360x360 cover PNG, shipped as Orbis/DLCImages/<CSxxx>_360x360.png),
+//   productCodesBin? (Uint8Array|null: patched PS4ProductCodes.bin, shipped as Orbis/PS4ProductCodes.bin)
 //   keys (LIBORBIS_KEYS-like), log
 // }
 async function buildSkinPackDlc(o) {
@@ -250,6 +407,22 @@ async function buildSkinPackDlc(o) {
   if (hasIcon) {
     const iconFile = new P.FsFile('icon0.png', iconBytes.length, iconBytes.length, false, null);
     iconFile.data = iconBytes; sceSys.files.push(iconFile); iconFile.parent = sceSys;
+  }
+  // optional in-game cover support: the patched PS4ProductCodes.bin goes to the Orbis root
+  // (overriding the game's own table via the add-on union layer) and the 360x360 cover PNG
+  // to Orbis/DLCImages/<CSxxx>_360x360.png. Both are ignored by the builder when absent,
+  // which keeps the reference build path byte-identical.
+  const coverStem = o.coverPng ? coverStemForLabel(label) : null;
+  if (o.productCodesBin) {
+    const binFile = new P.FsFile('PS4ProductCodes.bin', o.productCodesBin.length,
+      o.productCodesBin.length, false, null);
+    binFile.data = o.productCodesBin; orbis.files.push(binFile); binFile.parent = orbis;
+  }
+  if (o.coverPng && coverStem) {
+    const dlcImages = new P.FsDir('DLCImages'); orbis.dirs.push(dlcImages); dlcImages.parent = orbis;
+    const coverFile = new P.FsFile(coverStem + '_360x360.png', o.coverPng.length,
+      o.coverPng.length, false, null);
+    coverFile.data = o.coverPng; dlcImages.files.push(coverFile); coverFile.parent = dlcImages;
   }
   const sfoFile = new P.FsFile('param.sfo', sfoFileSize(sfoEntries), sfoFileSize(sfoEntries), false, null);
   sfoFile.entries = sfoEntries; sceSys.files.push(sfoFile); sfoFile.parent = sceSys;
@@ -617,6 +790,7 @@ function serializeHeader(h, contentId) {
   return buf;
 }
 
-global.PkgBuild = { buildSkinPackDlc, sfoSerialize, placeholderPng, EntryId, PASSCODE_DEFAULT };
+global.PkgBuild = { buildSkinPackDlc, sfoSerialize, placeholderPng, EntryId, PASSCODE_DEFAULT,
+  patchProductCodesBin, coverStemForLabel, PS4_PRODUCT_CODES_RECORDS };
 if (typeof module !== 'undefined') module.exports = global.PkgBuild;
 })(typeof window !== 'undefined' ? window : globalThis);
